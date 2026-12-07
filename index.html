@@ -1,0 +1,73 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Live-Quiz</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:Carlito,Calibri,Arial,sans-serif;background:radial-gradient(circle at 50% 0,#1D5478,#0F2536 70%);color:#EAF3F9}
+.kick{font-size:20px;letter-spacing:3px;text-transform:uppercase;color:#F2C14E;font-weight:700}
+.btn{font-family:inherit;font-size:22px;font-weight:700;border:0;border-radius:14px;padding:16px 30px;cursor:pointer;background:#0088C0;color:#fff}
+.net{position:fixed;right:14px;top:10px;font-size:14px;color:#9FC0D6}.net b{color:#6EE7A0}.net b.bad{color:#F09A86}
+
+.pc{max-width:520px;margin:0 auto;padding:60px 22px;text-align:center}.pc h2{font-size:32px}.pc p{font-size:20px;color:#BFD6E6}
+.pc input{width:100%;font:inherit;font-size:24px;padding:16px;border-radius:14px;border:2px solid #3C79A3;background:#14324A;color:#fff;margin:10px 0 18px}.pc .btn{width:100%}
+.ok{color:#7EE0A6}.no{color:#F09A86}.sc{font-size:28px;font-weight:700;color:#F2C14E;margin-top:20px}
+.pq{max-width:560px;margin:0 auto;padding:22px 16px}.ptop{display:flex;justify-content:space-between;font-size:18px;color:#9FC0D6}#pt{color:#F2C14E;font-weight:700;font-size:24px}
+.pqq{margin:14px 0;font-size:21px;font-weight:700;line-height:1.3;background:#14324A;border:2px solid #3C79A3;border-radius:18px;padding:16px}
+.pans{display:grid;gap:12px}.pa{display:flex;gap:12px;align-items:center;text-align:left;font:inherit;font-size:19px;color:#fff;border:0;border-radius:16px;padding:18px;cursor:pointer}
+.pa b{font-size:26px}.c0{background:#0088C0}.c1{background:#C77B1E}.c2{background:#2E8B57}.c3{background:#8A4FB0}.pa.mine{outline:4px solid #F2C14E}.pa.off{opacity:.3}
+/* alfatraining-Look: hell, klar, blaues Band */
+body{background:#F3F6F9;color:#1F2D3A}
+body::before{content:"";position:fixed;left:0;right:0;top:0;height:10px;background:linear-gradient(90deg,#0088C0,#36B3E3 60%,#9AD7F0);z-index:5}
+.kick{color:#0088C0;letter-spacing:2px;font-size:16px}
+.btn{background:#0088C0;box-shadow:0 6px 16px rgba(0,136,192,.3)}.btn:active{transform:translateY(1px)}
+.net{color:#6B7C8A}.net b{color:#22A06B}.net b.bad{color:#D9534F}
+.c0{background:#0088C0}.c1{background:#E08A1E}.c2{background:#22A06B}.c3{background:#7B5BC4}
+/* Handy */
+.pc{background:#fff;border-radius:22px;box-shadow:0 10px 30px rgba(20,50,74,.1);margin:40px auto;padding:36px 24px}
+.pc h2{color:#14324A}.pc p{color:#5A6B78}
+.pc input{background:#F3F6F9;border:2px solid #CFE3EE;color:#14324A}.pc input:focus{outline:none;border-color:#0088C0}
+.ok{color:#22A06B!important}.no{color:#D9534F!important}.sc{color:#0088C0;font-size:34px}
+.ptop{color:#6B7C8A}#pt{color:#0088C0}
+.pqq{background:#fff;border:0;box-shadow:0 6px 20px rgba(20,50,74,.08);color:#14324A}
+.pa{border-radius:16px;box-shadow:0 4px 12px rgba(0,0,0,.08)}.pa b{background:rgba(255,255,255,.25);border-radius:10px;width:42px;height:42px;display:flex;align-items:center;justify-content:center;flex:none}
+.pa.mine{outline:4px solid #14324A;outline-offset:2px}
+.pc{margin:40px 16px}@media(min-width:560px){.pc{margin:40px auto}}
+</style></head><body><div class="net" id="net"></div><div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script><script>
+function Relay(room, role, onMsg, onStatus){
+  const BROKERS=['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt'];
+  const base='alfa-cckurs/'+room, inT=base+(role==='host'?'/p':'/h'), outT=base+(role==='host'?'/h':'/p');
+  const seen=new Set(), order=[];
+  const rid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+  const cl=BROKERS.map(u=>{const c=mqtt.connect(u,{clientId:'cc_'+rid(),clean:true,reconnectPeriod:2000,connectTimeout:8000,keepalive:30});
+    c.on('connect',()=>{c.subscribe(inT,{qos:0});st()});c.on('close',st);c.on('offline',st);c.on('error',()=>{});
+    c.on('message',(t,buf)=>{let m;try{m=JSON.parse(buf.toString())}catch(e){return}
+      if(!m.mid||seen.has(m.mid))return;seen.add(m.mid);order.push(m.mid);if(order.length>500)seen.delete(order.shift());onMsg(m)});return c});
+  function st(){onStatus&&onStatus(cl.filter(c=>c.connected).length)}
+  return{send(m){m.mid=rid();const s=JSON.stringify(m);cl.forEach(c=>{if(c.connected)c.publish(outT,s,{qos:0,retain:false})})},
+         connected(){return cl.filter(c=>c.connected).length}};
+}
+</script>
+<script>
+const room=new URLSearchParams(location.search).get('r');const L="ABCD";const app=document.getElementById('app');
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let pid=ls.get('cck_pid');if(!pid){pid=Math.random().toString(36).slice(2,12);ls.set('cck_pid',pid)}
+let nick=ls.get('cck_nick')||'',relay=null,tick=null,curQ=-1,myVote=null;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+if(!room)app.innerHTML='<div class="pc"><h2>Bitte den QR-Code aus dem Kurs scannen.</h2></div>';else form();
+function form(){app.innerHTML=`<div class="pc"><div class="kick">Live-Quiz</div><h2>Ihr Spitzname</h2><input id="nm" maxlength="18" placeholder="Spitzname" value="${esc(nick)}"><button class="btn" id="j">Mitmachen</button></div>`;
+ document.getElementById('j').onclick=()=>{nick=document.getElementById('nm').value.trim().slice(0,18)||'Gast';ls.set('cck_nick',nick);start()}}
+function start(){app.innerHTML='<div class="pc"><h2>Verbinde …</h2></div>';
+ relay=Relay(room,'player',onMsg,n=>{document.getElementById('net').innerHTML=n?`<b>●</b> verbunden`:`<b class="bad">●</b> verbinde …`;if(n)join()});}
+let joinT=0;function join(){if(Date.now()-joinT<1500)return;joinT=Date.now();relay.send({t:'join',pid,nick})}
+function onMsg(m){
+ if(m.to&&m.to!==pid)return;
+ if(m.t==='welcome'||m.t==='lobby'){if(m.t==='welcome'||curQ<0)app.innerHTML=`<div class="pc"><div class="kick">${esc(m.titel||'')}</div><h2>Hallo ${esc(nick)}!</h2><p>Gleich geht es los. Schauen Sie auf den geteilten Bildschirm.</p>${m.score?`<div class="sc">${m.score} Punkte</div>`:''}</div>`}
+ if(m.t==='q'){if(m.i===curQ&&m.to===undefined&&myVote!==null)return;if(m.i!==curQ){curQ=m.i;myVote=m.voted??null}
+   app.innerHTML=`<div class="pq"><div class="ptop"><span>Frage ${m.i+1} / ${m.n}</span><span id="pt"></span></div><div class="pqq">${esc(m.frage)}</div>
+   <div class="pans">${m.antworten.map((t,k)=>`<button class="pa c${k}" data-k="${k}"><b>${L[k]}</b><span>${esc(t)}</span></button>`).join('')}</div></div>`;
+   const bs=app.querySelectorAll('.pa');const mark=()=>bs.forEach(x=>x.classList.add(+x.dataset.k===myVote?'mine':'off'));if(myVote!==null)mark();
+   bs.forEach(b=>b.onclick=()=>{if(myVote!==null)return;myVote=+b.dataset.k;relay.send({t:'vote',pid,i:m.i,k:myVote});mark()});
+   const end=Date.now()+m.left*1000;clearInterval(tick);tick=setInterval(()=>{const l=Math.max(0,Math.ceil((end-Date.now())/1000));const e=document.getElementById('pt');if(e)e.textContent=l+' s';if(l<=0){clearInterval(tick);bs.forEach(x=>x.disabled=true)}},200)}
+ if(m.t==='rev'){clearInterval(tick);const r=m.res[pid];const v=r?r.k:null;const ok=v===m.richtig;
+   app.innerHTML=`<div class="pc"><h2 class="${v===null?'':ok?'ok':'no'}">${v===null?'Nicht abgestimmt':ok?'Richtig! +'+r.p:'Leider falsch'}</h2><p>Richtig war <b>${L[m.richtig]}</b>: ${esc(m.antwort)}</p><div class="sc">${r?r.score:(m.scores[pid]||0)} Punkte</div></div>`}
+ if(m.t==='rank'){const s=m.scores[pid]||0;const pl=m.order.indexOf(pid)+1;
+   app.innerHTML=`<div class="pc"><div class="kick">${m.final?'Ergebnis':'Zwischenstand'}</div><h2>Platz ${pl||'–'} von ${m.order.length}</h2><div class="sc">${s} Punkte</div></div>`}
+}
+</script></body></html>
